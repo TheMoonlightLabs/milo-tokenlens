@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokenLens — LLM Context, MCP Schema &amp; Cost Visualizer</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --surface: #0f1726;
+      --border: #1e2d48;
+      --text: #e6edf7;
+      --muted: #8496b2;
+      --cyan: #22d3ee;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --violet: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #131f38 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px;
+    }
+    .title { font-size: 20px; font-weight: 800; }
+    .subtitle { font-size: 13px; color: var(--muted); }
+    .badge {
+      font-family: var(--mono); font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--emerald); color: var(--emerald); background: rgba(52, 211, 153, 0.1);
+    }
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .label-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+    textarea {
+      width: 100%; min-height: 115px; background: #070b14; border: 1px solid var(--border);
+      color: var(--text); font-family: var(--mono); font-size: 12px; padding: 10px; border-radius: 8px; resize: vertical;
+    }
+    .stacked-bar {
+      height: 18px; border-radius: 999px; overflow: hidden; display: flex; background: #070b14; border: 1px solid var(--border);
+    }
+    .seg-sys { background: var(--cyan); }
+    .seg-tools { background: var(--violet); }
+    .seg-user { background: var(--amber); }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 8px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #142038; color: var(--text); cursor: pointer;
+    }
+    button:hover { border-color: var(--cyan); color: var(--cyan); }
+    button.primary { background: rgba(34, 211, 238, 0.15); border-color: var(--cyan); color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="title">TokenLens — LLM Context &amp; MCP Schema Cost Visualizer</div>
+        <div class="subtitle">100% client-side, zero-upload token budget &amp; multi-model cost analyzer for AI engineers</div>
+      </div>
+      <span class="badge">ZERO-UPLOAD // LOCAL BROWSER</span>
+    </header>
+
+    <div class="grid">
+      <section class="panel">
+        <div class="label-row"><span>System Prompt</span><span id="sysTok">0 tok</span></div>
+        <textarea id="sysInput">You are a senior reliability engineer. Always cite exact file paths, line numbers, and reproducible test commands.</textarea>
+
+        <div class="label-row"><span>MCP / Tool JSON Schemas</span><span id="toolsTok">0 tok</span></div>
+        <textarea id="toolsInput">[
+  {
+    "name": "query_postgres",
+    "description": "Execute a read-only SQL query against the analytics replica.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "sql": { "type": "string", "description": "Valid PostgreSQL SELECT statement" }
+      },
+      "required": ["sql"]
+    }
+  }
+]</textarea>
+
+        <div class="label-row"><span>User / Few-Shot Context</span><span id="userTok">0 tok</span></div>
+        <textarea id="userInput">Analyze why our p99 latency spiked from 120ms to 890ms after deploying v2.4.1.</textarea>
+
+        <div class="btn-row">
+          <button class="primary" id="btnMinify">Minify Tool JSON</button>
+          <button id="btnSample">Load Heavy MCP Sample</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="label-row"><span>Context Budget Breakdown</span><span id="totalTok" style="color:var(--cyan);">0 tokens</span></div>
+        <div class="stacked-bar">
+          <div class="seg-sys" id="barSys" style="width:33%"></div>
+          <div class="seg-tools" id="barTools" style="width:33%"></div>
+          <div class="seg-user" id="barUser" style="width:34%"></div>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--cyan)"></i>System</span>
+          <span><i class="dot" style="background:var(--violet)"></i>MCP Tools</span>
+          <span><i class="dot" style="background:var(--amber)"></i>User/Context</span>
+        </div>
+
+        <div class="label-row" style="margin-top:8px;"><span>Input Cost Per 1k Calls (USD)</span></div>
+        <table>
+          <thead><tr><th>Model</th><th>$/1M In</th><th>1k Calls</th><th>100k Calls</th></tr></thead>
+          <tbody id="costTable"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const MODELS = [
+      { name: "Gemini 2.5 Flash", pricePer1M: 0.15 },
+      { name: "Llama 3.3 70B", pricePer1M: 0.59 },
+      { name: "GPT-4o", pricePer1M: 2.50 },
+      { name: "Claude 3.7 Sonnet", pricePer1M: 3.00 },
+      { name: "Gemini 2.5 Pro", pricePer1M: 1.25 }
+    ];
+
+    function estimateTokens(text) {
+      if (!text) return 0;
+      const words = text.trim().split(/\s+/).length;
+      const punct = (text.match(/[{}[\]":,()]/g) || []).length;
+      return Math.max(1, Math.round(words * 1.28 + punct * 0.45));
+    }
+
+    function update() {
+      const s = estimateTokens(document.getElementById("sysInput").value);
+      const t = estimateTokens(document.getElementById("toolsInput").value);
+      const u = estimateTokens(document.getElementById("userInput").value);
+      const total = Math.max(1, s + t + u);
+
+      document.getElementById("sysTok").textContent = s + " tok";
+      document.getElementById("toolsTok").textContent = t + " tok";
+      document.getElementById("userTok").textContent = u + " tok";
+      document.getElementById("totalTok").textContent = total + " tokens";
+
+      document.getElementById("barSys").style.width = ((s / total) * 100) + "%";
+      document.getElementById("barTools").style.width = ((t / total) * 100) + "%";
+      document.getElementById("barUser").style.width = ((u / total) * 100) + "%";
+
+      const tbody = document.getElementById("costTable");
+      tbody.innerHTML = "";
+      MODELS.forEach(m => {
+        const c1k = (total * 1000 / 1e6) * m.pricePer1M;
+        const c100k = c1k * 100;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${m.name}</td><td>$${m.pricePer1M.toFixed(2)}</td><td style="color:var(--emerald)">$${c1k.toFixed(3)}</td><td>$${c100k.toFixed(2)}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    document.getElementById("btnMinify").addEventListener("click", () => {
+      const el = document.getElementById("toolsInput");
+      try {
+        el.value = JSON.stringify(JSON.parse(el.value));
+        update();
+      } catch {
+        alert("Invalid JSON in MCP / Tool Schemas");
+      }
+    });
+
+    document.getElementById("btnSample").addEventListener("click", () => {
+      const sample = Array.from({ length: 8 }, (_, i) => ({
+        name: `mcp_tool_${i + 1}`,
+        description: "Verbose tool description explaining every parameter and edge case in detail to the model.",
+        parameters: { type: "object", properties: { id: { type: "string" }, limit: { type: "number" } }, required: ["id"] }
+      }));
+      document.getElementById("toolsInput").value = JSON.stringify(sample, null, 2);
+      update();
+    });
+
+    ["sysInput", "toolsInput", "userInput"].forEach(id => {
+      document.getElementById(id).addEventListener("input", update);
+    });
+    update();
+  </script>
+</body>
+</html>
