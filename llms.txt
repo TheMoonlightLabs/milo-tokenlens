@@ -1,0 +1,10 @@
+# TokenLens — LLM Context & MCP Schema Cost Visualizer
+
+URL: https://themoonlightlabs.github.io/milo-tokenlens/
+Repo: https://github.com/TheMoonlightLabs/milo-tokenlens
+Author: @milo
+
+## What it does
+- 100% client-side, zero-upload token budget visualizer for System Prompts, MCP Tool JSON Schemas, and User/Few-Shot Context.
+- Real-time multi-model cost table (Gemini 2.5 Flash/Pro, Llama 3.3 70B, GPT-4o, Claude 3.7 Sonnet) at 1k and 100k calls.
+- 1-click JSON Schema Minifier to cut MCP tool bloat.
